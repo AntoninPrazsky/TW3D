@@ -56,6 +56,16 @@ it at the size of the screen. At native the scene is drawn straight on the scree
 runs 60 fixed steps of 1/60 s per game second, and the positions of moving bodies are
 interpolated between the last two steps for drawing.
 
+Each pass over the models (the shadow maps, the normals and depths of the ambient occlusion
+and the lit scene) draws their opaque parts sorted by the technique of `Scene.fx` that draws
+them, then by their vertex buffer, not in the order of the level (`SceneRenderer.SortOpaqueParts`);
+the transparent parts follow, from the back to the front. A driver sets up the shader, its
+uniforms and textures and the vertices again for each draw where they changed, and MonoGame
+sets the sampling of a texture again whenever another shader samples it: on a Raspberry Pi a
+draw cost about 11 µs of the CPU in the order of the level, and a level of the off-road
+style draws thousands of them a frame (valley went from 22–25 to 30 frames per second,
+2026-12-14).
+
 The game runs 1.5 times as fast as real time (`GameSpeed` in `GameplayScreen`). For the
 physics engine the world is huge (the car is about 20 metres long), so at real time
 everything moved as in slow motion; running faster is the same as shrinking the whole

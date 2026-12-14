@@ -178,6 +178,8 @@ namespace TW3D.Graphics
             public Surface Surface;
             /// <summary>The material is the grey of the road of the classic blocks (see <see cref="TestSurface"/>).</summary>
             public bool ClassicRoad;
+            /// <summary>The number of the vertex buffer of the part (see <see cref="SortOpaqueParts"/>).</summary>
+            public int Buffer;
 
             public bool IsTransparent => Alpha < 1f;
         }
@@ -287,6 +289,11 @@ namespace TW3D.Graphics
         //The transparent parts of the visible models, drawn after the others
         private readonly List<(ModelPart Part, Matrix World, float Distance, Paint Paint)> transparentParts =
             new List<(ModelPart, Matrix, float, Paint)>();
+        //The opaque parts of the models a pass draws, with the index of their model in items, and the order it draws them
+        //in (see SortOpaqueParts); the vertex buffers of the parts of the models, numbered as they come
+        private readonly List<(ModelPart Part, int Item)> opaqueParts = new List<(ModelPart, int)>();
+        private long[] opaqueOrder = new long[1024];
+        private readonly Dictionary<VertexBuffer, int> vertexBuffers = new Dictionary<VertexBuffer, int>();
 
         private Matrix view;
         private Matrix projection;
@@ -1221,19 +1228,13 @@ namespace TW3D.Graphics
         {
             effect.CurrentTechnique = depthTechnique;
             EffectPass pass = depthTechnique.Passes[0];
-            foreach (DrawItem item in items)
+            int count = SortOpaqueParts(light, false);
+            for (int i = 0; i < count; i++)
             {
-                if (light.Contains(item.Model.Bounds.Transform(item.World)) == ContainmentType.Disjoint)
-                    continue;
-
-                foreach (ModelPart part in item.Model.Parts)
-                {
-                    if (part.IsTransparent)
-                        continue;
-                    worldParameter.SetValue(part.Transform * item.World);
-                    pass.Apply();
-                    DrawPart(part.MeshPart);
-                }
+                (ModelPart part, int item) = opaqueParts[(int)(opaqueOrder[i] & SequenceMask)];
+                worldParameter.SetValue(part.Transform * items[item].World);
+                pass.Apply();
+                DrawPart(part.MeshPart);
             }
         }
 
@@ -1256,19 +1257,13 @@ namespace TW3D.Graphics
             effect.Parameters["ViewProjection"].SetValue(view * projection);
             effect.CurrentTechnique = normalDepthTechnique;
             EffectPass pass = normalDepthTechnique.Passes[0];
-            foreach (DrawItem item in items)
+            int count = SortOpaqueParts(frustum, false);
+            for (int i = 0; i < count; i++)
             {
-                if (!IsVisible(item))
-                    continue;
-
-                foreach (ModelPart part in item.Model.Parts)
-                {
-                    if (part.IsTransparent)
-                        continue;
-                    worldParameter.SetValue(part.Transform * item.World);
-                    pass.Apply();
-                    DrawPart(part.MeshPart);
-                }
+                (ModelPart part, int item) = opaqueParts[(int)(opaqueOrder[i] & SequenceMask)];
+                worldParameter.SetValue(part.Transform * items[item].World);
+                pass.Apply();
+                DrawPart(part.MeshPart);
             }
 
             device.DepthStencilState = DepthStencilState.None;
@@ -1492,14 +1487,12 @@ namespace TW3D.Graphics
             EffectPass pass = litTechnique.Passes[0];
 
             CollectParts();
-            foreach (DrawItem item in items)
+            int count = SortOpaqueParts(frustum, true);
+            for (int i = 0; i < count; i++)
             {
-                if (!IsVisible(item))
-                    continue;
-
-                foreach (ModelPart part in item.Model.Parts)
-                    if (!part.IsTransparent)
-                        DrawLitPart(part, part.Transform * item.World, pass, paint: item.Paint, block: item.Block, mud: item.Mud);
+                (ModelPart part, int index) = opaqueParts[(int)(opaqueOrder[i] & SequenceMask)];
+                DrawItem item = items[index];
+                DrawLitPart(part, part.Transform * item.World, pass, paint: item.Paint, block: item.Block, mud: item.Mud);
             }
 
             DrawMarks();
@@ -1538,10 +1531,9 @@ namespace TW3D.Graphics
             bool block = false, Mud mud = default)
         {
             Vector3 diffuse = paint.Of(part.Paint) is Vector3 colour ? ToLinear(colour) : part.Diffuse;
-            Surface surface = part.Surface;
-            if (block && part.ClassicRoad && TestSurface != Surface.None)
+            Surface surface = SurfaceOf(part, block);
+            if (surface != part.Surface)
             {
-                surface = TestSurface;
                 if (surface == Surface.Earth)
                     diffuse = ToLinear(OffroadEarthColour);
                 else if (surface == Surface.Grass)
@@ -1554,9 +1546,9 @@ namespace TW3D.Graphics
                 //The verge of the off-road road, on the earth and the grass of a block's own materials
                 surfaceVergeParameter.SetValue(surface == part.Surface && (surface == Surface.Earth || surface == Surface.Grass) ? 1f : 0f);
             }
-            else if (!mud.IsClean && !part.IsTransparent && part.Lamp == Lamp.None && mudTechniques[(int)SurfaceDetails.Valid(SurfaceDetail)] is EffectTechnique muddy)
+            else if (IsMuddy(part, mud))
             {
-                pass = muddy.Passes[0];
+                pass = mudTechniques[(int)SurfaceDetails.Valid(SurfaceDetail)].Passes[0];
                 mudSpaceParameter.SetValue(part.Transform);
                 mudAmountParameter.SetValue(mud.Amount * (part.Paint == PaintPart.Rim ? RimMud : 1f));
                 mudTreadParameter.SetValue(mud.Tread);
@@ -1608,6 +1600,79 @@ namespace TW3D.Graphics
                 }
             }
             transparentParts.Sort((a, b) => b.Distance.CompareTo(a.Distance));
+        }
+
+        //The bits of a key of opaqueOrder that number the part in opaqueParts; the vertex buffer above them, then the technique
+        private const int SequenceBits = 24;
+        private const long SequenceMask = (1L << SequenceBits) - 1;
+        private const int BufferBits = 24;
+        private static readonly int SurfaceCount = Enum.GetValues<Surface>().Length;
+
+        /// <summary>
+        /// Finds the opaque parts of the models in the frustum (<see cref="opaqueParts"/>) and puts them in the order a pass
+        /// draws them in (<see cref="opaqueOrder"/>, the number of the part in its lowest bits): by the technique that draws
+        /// them (the lit pass), then by their vertex buffer, else as they were added. A driver sets up a shader, its uniforms
+        /// and its textures, and the vertices, again for each draw where they changed: on a Raspberry Pi a draw costs about
+        /// 11 µs of the CPU in the order of the level, and a level of the off-road style draws three thousand of them a frame
+        /// (2026-12-14).
+        /// </summary>
+        /// <returns>The number of the parts.</returns>
+        private int SortOpaqueParts(BoundingFrustum seen, bool byTechnique)
+        {
+            opaqueParts.Clear();
+            for (int index = 0; index < items.Count; index++)
+            {
+                DrawItem item = items[index];
+                if (seen.Contains(item.Model.Bounds.Transform(item.World)) == ContainmentType.Disjoint)
+                    continue;
+                foreach (ModelPart part in item.Model.Parts)
+                    if (!part.IsTransparent)
+                        opaqueParts.Add((part, index));
+            }
+
+            int count = opaqueParts.Count;
+            if (opaqueOrder.Length < count)
+                opaqueOrder = new long[Math.Max(count, opaqueOrder.Length * 2)];
+            for (int i = 0; i < count; i++)
+            {
+                (ModelPart part, int index) = opaqueParts[i];
+                long technique = byTechnique ? LitTechniqueOrder(part, items[index]) : 0;
+                opaqueOrder[i] = (technique << (BufferBits + SequenceBits)) | ((long)part.Buffer << SequenceBits) | (long)i;
+            }
+            Array.Sort(opaqueOrder, 0, count);
+            return count;
+        }
+
+        /// <summary>The place of the technique that draws a part in the lit pass among the others (see <see cref="DrawLitPart"/>).</summary>
+        private int LitTechniqueOrder(ModelPart part, DrawItem item)
+        {
+            Surface surface = SurfaceOf(part, item.Block);
+            if (surface != Surface.None)
+                return 1 + (int)surface;
+            return IsMuddy(part, item.Mud) ? 1 + SurfaceCount : 0;
+        }
+
+        /// <summary>The surface a part is drawn as: its own, or the <see cref="TestSurface"/> on the road of a classic block.</summary>
+        private Surface SurfaceOf(ModelPart part, bool block)
+        {
+            return block && part.ClassicRoad && TestSurface != Surface.None ? TestSurface : part.Surface;
+        }
+
+        /// <summary>The part is drawn with the mud on its model (none at the Low <see cref="SurfaceDetail"/>), not in its plain colour.</summary>
+        private bool IsMuddy(ModelPart part, Mud mud)
+        {
+            return !mud.IsClean && !part.IsTransparent && part.Lamp == Lamp.None && mudTechniques[(int)SurfaceDetails.Valid(SurfaceDetail)] != null;
+        }
+
+        /// <summary>The number of a vertex buffer of a model, given the first time it is seen (see <see cref="SortOpaqueParts"/>).</summary>
+        private int BufferNumber(VertexBuffer buffer)
+        {
+            if (!vertexBuffers.TryGetValue(buffer, out int number))
+            {
+                number = vertexBuffers.Count;
+                vertexBuffers.Add(buffer, number);
+            }
+            return number;
         }
 
         /// <summary>The lighting of the 2016 version: BasicEffect with three directional lights.</summary>
@@ -1739,7 +1804,8 @@ namespace TW3D.Graphics
                         Lamp = (Lamp)(int)finish[2],
                         Paint = (PaintPart)(int)finish[3],
                         Surface = (Surface)(int)finish[4],
-                        ClassicRoad = MathF.Abs(grey.X) + MathF.Abs(grey.Y) + MathF.Abs(grey.Z) < 0.003f
+                        ClassicRoad = MathF.Abs(grey.X) + MathF.Abs(grey.Y) + MathF.Abs(grey.Z) < 0.003f,
+                        Buffer = BufferNumber(meshPart.VertexBuffer)
                     });
                     if (parts[parts.Count - 1].Lamp != Lamp.None && parts[parts.Count - 1].Lamp != Lamp.WindowLit)
                         lamps.Add((parts[parts.Count - 1], meshBounds, material.EmissiveColor));
