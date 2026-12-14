@@ -88,6 +88,12 @@ Shadow detail about 7 ms (lock 42, the garage 28), the medium and high Surface d
 2 ms where the surfaces fill the screen (an off-road copy of tunel, since removed: 50, 46 and 45 frames per second at low, medium
 and high), and the smooth filter of the edges of the shadows, which a desktop has, 0.6 ms in the garage.
 
+The levels of the off-road style draw far more blocks (the ground fills the layers behind the track): at
+1280 × 720 valley ran at 22–25 frames per second, as the driver spent about 11 µs of the CPU on each of
+its 3,100 draws a frame; sorted by the shader and batched into few draws (see
+[architecture](architecture.md)), it runs at 36, creek at 35, ridge at 34 and quarry at 41, and the GPU
+is what holds them back now (2026-12-14).
+
 ## Tests and CI
 
 ```sh

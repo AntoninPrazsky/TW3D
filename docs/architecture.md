@@ -66,6 +66,24 @@ draw cost about 11 µs of the CPU in the order of the level, and a level of the 
 style draws thousands of them a frame (valley went from 22–25 to 30 frames per second,
 2026-12-14).
 
+The blocks of a level and its scenery never move, so in the first frame of a run `Level.Draw`
+has the renderer batch them into few draws (`SceneRenderer.Batch`, `SceneRenderer.Batches.cs`;
+not on Android, where the vertices of a model cannot be read back from the graphics card). The
+triangles of each material are gathered from all the models into pieces of the level eight
+cells long, each cell across the level (a layer) by itself, so that the camera and the sun
+still leave out the pieces they do not see, in the coordinates of the level (the placement of
+the level is the world of the pieces). The faces that lie against a whole side of the cell of
+the block next to them are left out (`Graphics/HiddenFaces`): the top of a cell of the ground
+under another one (the earth of the off-road ground has 648 of its 726 triangles on its top),
+the sides of the cells of a row and of the layers. The parts that change as they are drawn
+(lamps, glass, painted parts, textures, the road of a classic block with its test surface)
+are drawn as before, with the lamps of their models. Valley drew about 3,100 parts a frame;
+batched, its 3,308 models are 600 parts of pieces and 250 models of the rest, and half of
+their 2.5 million triangles are hidden (valley 30 → 36 frames per second on the Pi, creek
+29 → 35, ridge 29 → 34, quarry 38 → 41; the level is batched in about 0.6 s there,
+2026-12-14). The batch is the renderer's, freed with it, as the level lives as long as the
+screen of the run.
+
 The game runs 1.5 times as fast as real time (`GameSpeed` in `GameplayScreen`). For the
 physics engine the world is huge (the car is about 20 metres long), so at real time
 everything moved as in slow motion; running faster is the same as shrinking the whole
@@ -144,7 +162,12 @@ block to block comes from random values of the corners of the cells (`SurfaceNoi
 which neighbours share, blended across the cell. Each surface has a technique for each detail
 (the Surface detail of Options: Low one lookup and no relief, Medium two, High three) and each
 filter of the shadows, `Lit<Surface><Detail>` and `LitCoarseShadows<Surface><Detail>`, so that
-nothing branches in the pixel shader (Shader Model 3.0 refuses a derivative in a branch).
+nothing branches in the pixel shader (Shader Model 3.0 refuses a derivative in a branch). The
+blocks batched into one draw (see above) have no uniforms of their own: each vertex carries its
+position from the middle of its block's cell and the random value of the cell there
+(`SurfaceNoise.Seed`, as the shader blends it), drawn by `LitBatched<Surface><Detail>` and
+`LitCoarseShadowsBatched<Surface><Detail>` (`BatchedVS`); the value is blended across a triangle
+instead of per pixel, which only shifts the mottle of a block a little.
 
 The asphalt is a test of the machinery; the earth and the grass draw the off-road style of the track (#57),
 whose blocks have the shape of a dirt road (ruts, a crown, grass verges) and name it by their

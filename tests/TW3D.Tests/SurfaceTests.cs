@@ -124,8 +124,11 @@ namespace TW3D.Tests
             {
                 string define = "SURFACE_" + detail.ToString().ToUpperInvariant();
                 Assert.Matches(new Regex(@"#define " + define + @"\s+" + (int)detail + @"\b"), surfaces);
-                Assert.Contains("SURFACE_TECHNIQUE(Lit##name##" + detail + ", true, surface, " + define + ")", scene);
-                Assert.Contains("SURFACE_TECHNIQUE(LitCoarseShadows##name##" + detail + ", false, surface, " + define + ")", scene);
+                //Lit…, LitCoarseShadows…, and the same of the batched blocks (SceneRenderer.Batch)
+                Assert.Contains("SURFACE_TECHNIQUE(Lit##name##" + detail + ", true, surface, " + define + ", MainVS, false)", scene);
+                Assert.Contains("SURFACE_TECHNIQUE(LitCoarseShadows##name##" + detail + ", false, surface, " + define + ", MainVS, false)", scene);
+                Assert.Contains("SURFACE_TECHNIQUE(LitBatched##name##" + detail + ", true, surface, " + define + ", BatchedVS, true)", scene);
+                Assert.Contains("SURFACE_TECHNIQUE(LitCoarseShadowsBatched##name##" + detail + ", false, surface, " + define + ", BatchedVS, true)", scene);
             }
         }
 

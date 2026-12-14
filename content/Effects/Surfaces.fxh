@@ -22,6 +22,11 @@
 // the same way at the edge they share (the same lookups, the colours of both in VergeEarth and VergeGrass), so that no
 // line shows where one face ends.
 //
+// The blocks of a level batched into one draw (SceneRenderer.Batch) have no uniforms of their own: each vertex carries
+// its position in cells from the middle of its block's cell and the random value of the cell there (SurfaceNoise.Seed),
+// blended across the triangle instead of per pixel (the triangles of the ground are small; the value only shifts the
+// mottle of a block).
+//
 // Functions and constants only: the uniforms they read are declared by the includer (Scene.fx), before it includes
 // this file.
 
@@ -61,14 +66,21 @@ float3 SurfaceAxes(float3 normal)
 	return float3(top, front, 1.0 - top - front);
 }
 
+// For the vertex shader: the coordinates of a point on the plane of its face for the coarse lookup (xy) and the fine one
+// (zw), from its position in cells from the middle of its block's cell
+float4 SurfacePlane(float3 local, float3 normal)
+{
+	float3 axes = SurfaceAxes(normal);
+	float2 onPlane = axes.x * local.xz + axes.y * local.xy + axes.z * local.zy;
+	return float4(onPlane, onPlane * SURFACE_FINE);
+}
+
 // For the vertex shader: the position of a point in cells from the middle of its block's cell, and its coordinates on
-// the plane of its face for the coarse lookup (xy) and the fine one (zw)
+// the plane of its face (SurfacePlane)
 void SurfaceCoordinates(float3 world, float3 normal, out float3 local, out float4 plane)
 {
 	local = (world - SurfaceOrigin) / SurfaceCell;
-	float3 axes = SurfaceAxes(normal);
-	float2 onPlane = axes.x * local.xz + axes.y * local.xy + axes.z * local.zy;
-	plane = float4(onPlane, onPlane * SURFACE_FINE);
+	plane = SurfacePlane(local, normal);
 }
 
 // The random value of the block's cell at a point: the values of its eight corners blended smoothly across it, the
@@ -196,14 +208,14 @@ float SurfaceVergeGrass(float3 local, float4 coarse, float4 fine)
 	return smoothstep(-0.25, 0.25, across + ragged);
 }
 
-// The look of a surface (a number written in the technique, as the detail is)
-SurfaceLook SurfaceOf(sampler2D noise, int surface, int detail, float3 base, float3 normal, float4 plane, float3 local)
+// The look of a surface (a number written in the technique, as the detail is), with the random value of the block's cell
+// at the point (SurfaceSeed, or carried by the vertices of a batched block)
+SurfaceLook SurfaceOf(sampler2D noise, int surface, int detail, float3 base, float3 normal, float4 plane, float3 local, float seed)
 {
 	float4 coarse = tex2D(noise, plane.xy);
 	float4 fine = coarse;
 	if (detail >= SURFACE_MEDIUM)
 		fine = SurfaceFine(noise, plane, coarse, detail);
-	float seed = SurfaceSeed(local);
 	if (surface == SURFACE_ASPHALT)
 		return SurfaceAsphalt(base, normal, coarse, fine, seed, detail);
 	// A meadow: the grass all over, without the verge of a road

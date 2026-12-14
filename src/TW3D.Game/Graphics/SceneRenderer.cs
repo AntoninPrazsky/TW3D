@@ -46,7 +46,7 @@ namespace TW3D.Graphics
     /// A model added with <see cref="Mud"/> (the car driven on earth) is drawn with the mud over its opaque parts but its
     /// lamps, by the techniques of the mud, at the medium and the high <see cref="SurfaceDetail"/> (none at the low one).
     /// </remarks>
-    public sealed class SceneRenderer : IDisposable
+    public sealed partial class SceneRenderer : IDisposable
     {
         //Strength of the sun's highlight relative to the specular colour of a material
         private const float SpecularStrength = 0.6f;
@@ -154,7 +154,12 @@ namespace TW3D.Graphics
         private sealed class ModelPart
         {
             public Matrix Transform;
-            public ModelMeshPart MeshPart;
+            //Its triangles: where they are in the buffers of its model (as its ModelMeshPart has them), or of its batch
+            public VertexBuffer VertexBuffer;
+            public IndexBuffer IndexBuffer;
+            public int VertexOffset;
+            public int StartIndex;
+            public int PrimitiveCount;
             public BasicEffect Effect;
             public Texture2D Texture;
             public Vector3 Diffuse;
@@ -180,8 +185,28 @@ namespace TW3D.Graphics
             public bool ClassicRoad;
             /// <summary>The number of the vertex buffer of the part (see <see cref="SortOpaqueParts"/>).</summary>
             public int Buffer;
+            /// <summary>
+            /// The parts of blocks of one material batched into one draw (see <see cref="Batch"/>): their vertices carry the
+            /// cells of their surfaces (<see cref="BatchVertex"/>), drawn by the techniques LitBatched….
+            /// </summary>
+            public bool Batched;
 
             public bool IsTransparent => Alpha < 1f;
+
+            /// <summary>The part (its material) drawing the triangles of a batch instead, in the coordinates of the level.</summary>
+            public ModelPart BatchedIn(VertexBuffer vertexBuffer, IndexBuffer indexBuffer, int primitives, int buffer)
+            {
+                var part = (ModelPart)MemberwiseClone();
+                part.Transform = Matrix.Identity;
+                part.VertexBuffer = vertexBuffer;
+                part.IndexBuffer = indexBuffer;
+                part.VertexOffset = 0;
+                part.StartIndex = 0;
+                part.PrimitiveCount = primitives;
+                part.Buffer = buffer;
+                part.Batched = true;
+                return part;
+            }
         }
 
         /// <summary>The parts and bounds of a model, found once per model.</summary>
@@ -234,7 +259,7 @@ namespace TW3D.Graphics
             metallicParameter, roughnessParameter;
         //The techniques of the surfaces, by the surface and the detail (with the filter of the shadows of litTechnique), the
         //parameters of the cell of a model drawn as a surface, and the noise the surfaces are drawn from
-        private readonly EffectTechnique[,] surfaceTechniques;
+        private readonly EffectTechnique[,] surfaceTechniques, batchedTechniques;
         private readonly EffectParameter surfaceOriginParameter, surfaceSeedsLowParameter, surfaceSeedsHighParameter, surfaceVergeParameter;
         private readonly Texture2D surfaceNoise;
         //The techniques of the mud by the detail (none at the low one) and the parameters of a part drawn with it
@@ -351,10 +376,17 @@ namespace TW3D.Graphics
             Surface[] surfaces = Enum.GetValues<Surface>();
             SurfaceDetail[] details = Enum.GetValues<SurfaceDetail>();
             surfaceTechniques = new EffectTechnique[surfaces.Length, details.Length];
+            batchedTechniques = new EffectTechnique[surfaces.Length, details.Length];
             foreach (Surface surface in surfaces)
-                if (surface != Surface.None)
-                    foreach (SurfaceDetail detail in details)
-                        surfaceTechniques[(int)surface, (int)detail] = effect.Techniques[(SmoothShadows ? "Lit" : "LitCoarseShadows") + surface + detail];
+            {
+                if (surface == Surface.None)
+                    continue;
+                foreach (SurfaceDetail detail in details)
+                {
+                    surfaceTechniques[(int)surface, (int)detail] = effect.Techniques[(SmoothShadows ? "Lit" : "LitCoarseShadows") + surface + detail];
+                    batchedTechniques[(int)surface, (int)detail] = effect.Techniques[(SmoothShadows ? "LitBatched" : "LitCoarseShadowsBatched") + surface + detail];
+                }
+            }
             surfaceOriginParameter = effect.Parameters["SurfaceOrigin"];
             surfaceSeedsLowParameter = effect.Parameters["SurfaceSeedsLow"];
             surfaceSeedsHighParameter = effect.Parameters["SurfaceSeedsHigh"];
@@ -774,6 +806,8 @@ namespace TW3D.Graphics
             smokeEffect.Dispose();
             glowEffect.Dispose();
             markEffect?.Dispose();
+            foreach (GraphicsResource buffer in batchBuffers)
+                buffer.Dispose();
         }
 
         /// <summary>Draws the frame.</summary>
@@ -1234,7 +1268,7 @@ namespace TW3D.Graphics
                 (ModelPart part, int item) = opaqueParts[(int)(opaqueOrder[i] & SequenceMask)];
                 worldParameter.SetValue(part.Transform * items[item].World);
                 pass.Apply();
-                DrawPart(part.MeshPart);
+                DrawPart(part);
             }
         }
 
@@ -1263,7 +1297,7 @@ namespace TW3D.Graphics
                 (ModelPart part, int item) = opaqueParts[(int)(opaqueOrder[i] & SequenceMask)];
                 worldParameter.SetValue(part.Transform * items[item].World);
                 pass.Apply();
-                DrawPart(part.MeshPart);
+                DrawPart(part);
             }
 
             device.DepthStencilState = DepthStencilState.None;
@@ -1541,8 +1575,10 @@ namespace TW3D.Graphics
             }
             if (surface != Surface.None)
             {
-                pass = surfaceTechniques[(int)surface, (int)SurfaceDetails.Valid(SurfaceDetail)].Passes[0];
-                SetSurfaceCell(world.Translation);
+                pass = (part.Batched ? batchedTechniques : surfaceTechniques)[(int)surface, (int)SurfaceDetails.Valid(SurfaceDetail)].Passes[0];
+                //A batched part carries the cells of its blocks in its vertices
+                if (!part.Batched)
+                    SetSurfaceCell(world.Translation);
                 //The verge of the off-road road, on the earth and the grass of a block's own materials
                 surfaceVergeParameter.SetValue(surface == part.Surface && (surface == Surface.Earth || surface == Surface.Grass) ? 1f : 0f);
             }
@@ -1564,7 +1600,7 @@ namespace TW3D.Graphics
             metallicParameter.SetValue(part.Metallic);
             roughnessParameter.SetValue(part.Roughness);
             pass.Apply();
-            DrawPart(part.MeshPart);
+            DrawPart(part);
         }
 
         /// <summary>
@@ -1648,8 +1684,8 @@ namespace TW3D.Graphics
         {
             Surface surface = SurfaceOf(part, item.Block);
             if (surface != Surface.None)
-                return 1 + (int)surface;
-            return IsMuddy(part, item.Mud) ? 1 + SurfaceCount : 0;
+                return 1 + (int)surface + (part.Batched ? SurfaceCount : 0);
+            return IsMuddy(part, item.Mud) ? 1 + 2 * SurfaceCount : 0;
         }
 
         /// <summary>The surface a part is drawn as: its own, or the <see cref="TestSurface"/> on the road of a classic block.</summary>
@@ -1738,7 +1774,7 @@ namespace TW3D.Graphics
             basic.Projection = projection;
             basic.World = world;
             basic.CurrentTechnique.Passes[0].Apply();
-            DrawPart(part.MeshPart);
+            DrawPart(part);
             if (seeThrough)
             {
                 basic.Alpha = part.Alpha;
@@ -1754,7 +1790,7 @@ namespace TW3D.Graphics
             return frustum.Contains(item.Model.Bounds.Transform(item.World)) != ContainmentType.Disjoint;
         }
 
-        private void DrawPart(ModelMeshPart part)
+        private void DrawPart(ModelPart part)
         {
             device.SetVertexBuffer(part.VertexBuffer);
             device.Indices = part.IndexBuffer;
@@ -1790,7 +1826,11 @@ namespace TW3D.Graphics
                     parts.Add(new ModelPart
                     {
                         Transform = transform,
-                        MeshPart = meshPart,
+                        VertexBuffer = meshPart.VertexBuffer,
+                        IndexBuffer = meshPart.IndexBuffer,
+                        VertexOffset = meshPart.VertexOffset,
+                        StartIndex = meshPart.StartIndex,
+                        PrimitiveCount = meshPart.PrimitiveCount,
                         Effect = material,
                         Texture = material.Texture,
                         //The colours of the models were picked on the screen, the light works with linear ones

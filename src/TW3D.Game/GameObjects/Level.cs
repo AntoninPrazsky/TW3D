@@ -64,6 +64,11 @@ namespace TW3D.GameObjects
         private readonly List<TrackProp> objects = new List<TrackProp>();
         //The props of the scenery: their models and where they stand, which never changes
         private readonly List<(Model Model, Matrix World)> scenery = new List<(Model, Matrix)>();
+#if !ANDROID
+        //The blocks and the scenery batched into few draws (see Draw), and the renderer that has their buffers
+        private SceneRenderer.ModelBatch batch;
+        private SceneRenderer batchRenderer;
+#endif
         //The cell of the finish block, from its corner with the least coordinates (physics units); null without a finish
         private readonly (Vector2 Min, Vector2 Max)? finishArea;
 
@@ -275,19 +280,45 @@ namespace TW3D.GameObjects
         public override void Draw(SceneRenderer renderer)
         {
             //Models outside the camera view are skipped by the renderer
+#if ANDROID
             DrawLayer(renderer, back);
             DrawLayer(renderer, middle);
             DrawLayer(renderer, front);
             foreach ((Model model, Matrix world) in scenery)
                 renderer.Add(model, world * Placement);
+#else
+            //The blocks and the scenery never move: batched into few draws in the first frame (see SceneRenderer.Batch)
+            if (batch == null)
+            {
+                batch = renderer.Batch(StaticModels());
+                batchRenderer = renderer;
+            }
+            else if (renderer != batchRenderer)
+                throw new InvalidOperationException("The level is batched for another renderer.");
+            renderer.Add(batch, Placement);
+#endif
             foreach (TrackProp obj in objects)
                 obj.Draw(renderer);
         }
 
+#if ANDROID
         private void DrawLayer(SceneRenderer renderer, List<TrackBlock> layer)
         {
             foreach (TrackBlock block in layer)
                 DrawModel(renderer, block.Model, new Vector3(block.Position, block.Depth), 0f, block.Turned, block: true);
         }
+#else
+        /// <summary>The blocks of all the layers and the props of the scenery, where they stand in the level, and whether each is a block.</summary>
+        private IEnumerable<(Model Model, Matrix World, bool Block)> StaticModels()
+        {
+            foreach (List<TrackBlock> layer in new[] { back, middle, front })
+            {
+                foreach (TrackBlock block in layer)
+                    yield return (block.Model, ModelWorld(new Vector3(block.Position, block.Depth), 0f, block.Turned), true);
+            }
+            foreach ((Model model, Matrix world) in scenery)
+                yield return (model, world, false);
+        }
+#endif
     }
 }

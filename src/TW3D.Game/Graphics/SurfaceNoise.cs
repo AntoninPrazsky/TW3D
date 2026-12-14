@@ -63,6 +63,53 @@ namespace TW3D.Graphics
             return Unit(unchecked(Mix(Mix(Mix(Mix(SeedSalt) + (uint)z) + (uint)y) + (uint)x)));
         }
 
+        /// <summary>
+        /// The random value of a block's cell at a point, as the shader blends it from the eight corners (SurfaceSeed of
+        /// Effects/Surfaces.fxh): for the vertices of the blocks batched into one draw, which carry it in place of the
+        /// corners (see SceneRenderer.Batch).
+        /// </summary>
+        /// <param name="x">The cell (its middle in cells, as SceneRenderer.SetSurfaceCell rounds the origin of the block).</param>
+        /// <param name="localX">The point, in cells from the middle of the cell (-0.5 to 0.5 inside it).</param>
+        public static float Seed(int x, int y, int z, float localX, float localY, float localZ)
+        {
+            return new CellSeeds(x, y, z).At(localX, localY, localZ);
+        }
+
+        /// <summary>The random values of the eight corners of a cell, blended at its points by <see cref="At"/> (see <see cref="Seed"/>).</summary>
+        public readonly struct CellSeeds
+        {
+            //The corners: (x-, z-), (x+, z-), (x-, z+), (x+, z+), at the bottom of the cell and at its top
+            private readonly float low0, low1, low2, low3, high0, high1, high2, high3;
+
+            public CellSeeds(int x, int y, int z)
+            {
+                low0 = CornerSeed(x, y, z);
+                low1 = CornerSeed(x + 1, y, z);
+                low2 = CornerSeed(x, y, z + 1);
+                low3 = CornerSeed(x + 1, y, z + 1);
+                high0 = CornerSeed(x, y + 1, z);
+                high1 = CornerSeed(x + 1, y + 1, z);
+                high2 = CornerSeed(x, y + 1, z + 1);
+                high3 = CornerSeed(x + 1, y + 1, z + 1);
+            }
+
+            /// <summary>The value at a point, in cells from the middle of the cell (-0.5 to 0.5 inside it).</summary>
+            public float At(float localX, float localY, float localZ)
+            {
+                float wx = Smooth(localX + 0.5f), wy = Smooth(localY + 0.5f), wz = Smooth(localZ + 0.5f);
+                //The corners at the height of the point
+                float c0 = Lerp(low0, high0, wy), c1 = Lerp(low1, high1, wy), c2 = Lerp(low2, high2, wy), c3 = Lerp(low3, high3, wy);
+                return Lerp(Lerp(c0, c1, wx), Lerp(c2, c3, wx), wz);
+            }
+        }
+
+        //The weight of a blend across a cell, eased at both ends (saturate, then smoothstep's polynomial, as the shader)
+        private static float Smooth(float w)
+        {
+            w = Math.Clamp(w, 0f, 1f);
+            return w * w * (3f - 2f * w);
+        }
+
         private static byte[][] Compute()
         {
             float[] mottle = Fbm(MottleFrequency, MottleOctaves, MottleSalt);

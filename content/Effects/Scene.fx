@@ -11,7 +11,9 @@
 //
 // A part whose material names a surface (asphalt, earth, grass) is drawn by a technique of its surface and of the detail of
 // the surfaces, as Lit<Surface><Detail> and LitCoarseShadows<Surface><Detail> (LitAsphaltMedium): the same light, with
-// the colour and the relief of the surface computed per pixel (Surfaces.fxh).
+// the colour and the relief of the surface computed per pixel (Surfaces.fxh). The blocks of a level batched into one draw
+// are drawn by LitBatched<Surface><Detail> and LitCoarseShadowsBatched<Surface><Detail> (BatchedVS): the same, their cell
+// carried by the vertices instead of the uniforms of a block.
 //
 // A part of the car with mud on it is drawn by LitMud<Detail> and LitCoarseShadowsMud<Detail> (Medium and High: none at
 // the low detail): the same light, with the mud laid over its material per pixel (Mud.fxh).
@@ -196,7 +198,7 @@ struct VertexOutput
 	float4 Screen : TEXCOORD3;     // position on the screen (clip space)
 	float3 ToCar : TEXCOORD4;
 	float3 DeepShadow : TEXCOORD5; // the same in the deep shadow map
-	float3 Local : TEXCOORD6;      // the position in cells from the middle of the block's cell (a surface, Surfaces.fxh)
+	float4 Local : TEXCOORD6;      // the position in cells from the middle of the block's cell (a surface, Surfaces.fxh); w: the random value of the cell there (a batched block)
 	float4 Plane : TEXCOORD7;      // the coordinates of the lookups of the noise of a surface
 };
 
@@ -224,10 +226,12 @@ VertexOutput LitVS(VertexInput input, bool muddy)
 	output.Screen = output.Position;
 	output.ToCar = LightOrigin - world.xyz;
 	// Read only by the techniques of the surfaces and of the mud
+	float3 local;
 	if (muddy)
-		MudCoordinates(input.Position, input.Normal, output.Local, output.Plane);
+		MudCoordinates(input.Position, input.Normal, local, output.Plane);
 	else
-		SurfaceCoordinates(world.xyz, normal, output.Local, output.Plane);
+		SurfaceCoordinates(world.xyz, normal, local, output.Plane);
+	output.Local = float4(local, 0.0);
 	return output;
 }
 
@@ -239,6 +243,27 @@ VertexOutput MainVS(VertexInput input)
 VertexOutput MudVS(VertexInput input)
 {
 	return LitVS(input, true);
+}
+
+// A vertex of the blocks of a level batched into one draw (SceneRenderer.Batch), in the coordinates of the level (World is
+// where the level stands): it carries its position in cells from the middle of its block's cell and the random value of
+// the cell there, which a block drawn by itself gets from its uniforms (SurfaceOrigin, SurfaceSeedsLow, SurfaceSeedsHigh)
+struct BatchedVertexInput
+{
+	float4 Position : POSITION0;
+	float3 Normal : NORMAL0;
+	float4 Local : TEXCOORD0;
+};
+
+VertexOutput BatchedVS(BatchedVertexInput input)
+{
+	VertexInput plain;
+	plain.Position = input.Position;
+	plain.Normal = input.Normal;
+	VertexOutput output = LitVS(plain, false);
+	output.Local = input.Local;
+	output.Plane = SurfacePlane(input.Local.xyz, output.Normal);
+	return output;
 }
 
 float UnpackDepth(float4 packed)
@@ -321,8 +346,9 @@ float3 Mirrored(float3 direction, float roughness)
 }
 
 // The lit colour of a pixel, with the shadows filtered smoothly or coarsely (see Sunlight), of a surface (or
-// SURFACE_NONE, the plain colour of the material) at a detail, muddy or not; all four are written in the technique
-float4 Shade(VertexOutput input, bool smooth, int surface, int detail, bool muddy)
+// SURFACE_NONE, the plain colour of the material) at a detail, muddy or not, of a batched block or not (BatchedVS); all
+// five are written in the technique
+float4 Shade(VertexOutput input, bool smooth, int surface, int detail, bool muddy, bool batched)
 {
 	float3 normal = normalize(input.Normal);
 	float distance = length(input.ToCamera);
@@ -339,7 +365,8 @@ float4 Shade(VertexOutput input, bool smooth, int surface, int detail, bool mudd
 	float roughness = Roughness;
 	if (surface != SURFACE_NONE)
 	{
-		SurfaceLook look = SurfaceOf(SurfaceSampler, surface, detail, DiffuseColor, normal, input.Plane, input.Local);
+		float seed = batched ? input.Local.w : SurfaceSeed(input.Local.xyz);
+		SurfaceLook look = SurfaceOf(SurfaceSampler, surface, detail, DiffuseColor, normal, input.Plane, input.Local.xyz, seed);
 		albedo = look.Albedo;
 		normal = look.Normal;
 		specular *= look.Shine;
@@ -351,7 +378,7 @@ float4 Shade(VertexOutput input, bool smooth, int surface, int detail, bool mudd
 	float softened = 0.0;
 	if (muddy)
 	{
-		MudLook mud = MudOver(SurfaceSampler, albedo, normal, metallic, roughness, input.Plane, input.Local, detail);
+		MudLook mud = MudOver(SurfaceSampler, albedo, normal, metallic, roughness, input.Plane, input.Local.xyz, detail);
 		softened = mud.Cover;
 		// The mud takes the place of the finish of the material too: its own highlight, whatever the material had
 		albedo = mud.Albedo;
@@ -432,12 +459,12 @@ float4 Shade(VertexOutput input, bool smooth, int surface, int detail, bool mudd
 
 float4 MainPS(VertexOutput input) : COLOR0
 {
-	return Shade(input, true, SURFACE_NONE, SURFACE_LOW, false);
+	return Shade(input, true, SURFACE_NONE, SURFACE_LOW, false, false);
 }
 
 float4 CoarseShadowsPS(VertexOutput input) : COLOR0
 {
-	return Shade(input, false, SURFACE_NONE, SURFACE_LOW, false);
+	return Shade(input, false, SURFACE_NONE, SURFACE_LOW, false, false);
 }
 
 // The scene lit, with smooth shadows (desktops)
@@ -461,10 +488,10 @@ technique LitCoarseShadows
 };
 
 // The techniques of the surfaces: Lit<Surface><Detail> with the smooth shadows, LitCoarseShadows<Surface><Detail> with
-// the coarse ones (see Shade)
-#define SURFACE_TECHNIQUE(name, smooth, surface, detail) 	float4 name##PS(VertexOutput input) : COLOR0 	{ 		return Shade(input, smooth, surface, detail, false); 	} 	technique name 	{ 		pass P0 		{ 			VertexShader = compile VS_SHADERMODEL MainVS(); 			PixelShader = compile PS_SHADERMODEL name##PS(); 		} 	};
+// the coarse ones (see Shade), and the same of the batched blocks, LitBatched<Surface><Detail> and LitCoarseShadowsBatched<Surface><Detail>
+#define SURFACE_TECHNIQUE(name, smooth, surface, detail, vs, batched) 	float4 name##PS(VertexOutput input) : COLOR0 	{ 		return Shade(input, smooth, surface, detail, false, batched); 	} 	technique name 	{ 		pass P0 		{ 			VertexShader = compile VS_SHADERMODEL vs(); 			PixelShader = compile PS_SHADERMODEL name##PS(); 		} 	};
 
-#define SURFACE_TECHNIQUES(name, surface) 	SURFACE_TECHNIQUE(Lit##name##Low, true, surface, SURFACE_LOW) 	SURFACE_TECHNIQUE(Lit##name##Medium, true, surface, SURFACE_MEDIUM) 	SURFACE_TECHNIQUE(Lit##name##High, true, surface, SURFACE_HIGH) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##Low, false, surface, SURFACE_LOW) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##Medium, false, surface, SURFACE_MEDIUM) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##High, false, surface, SURFACE_HIGH)
+#define SURFACE_TECHNIQUES(name, surface) 	SURFACE_TECHNIQUE(Lit##name##Low, true, surface, SURFACE_LOW, MainVS, false) 	SURFACE_TECHNIQUE(Lit##name##Medium, true, surface, SURFACE_MEDIUM, MainVS, false) 	SURFACE_TECHNIQUE(Lit##name##High, true, surface, SURFACE_HIGH, MainVS, false) 	SURFACE_TECHNIQUE(LitBatched##name##Low, true, surface, SURFACE_LOW, BatchedVS, true) 	SURFACE_TECHNIQUE(LitBatched##name##Medium, true, surface, SURFACE_MEDIUM, BatchedVS, true) 	SURFACE_TECHNIQUE(LitBatched##name##High, true, surface, SURFACE_HIGH, BatchedVS, true) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##Low, false, surface, SURFACE_LOW, MainVS, false) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##Medium, false, surface, SURFACE_MEDIUM, MainVS, false) 	SURFACE_TECHNIQUE(LitCoarseShadows##name##High, false, surface, SURFACE_HIGH, MainVS, false) 	SURFACE_TECHNIQUE(LitCoarseShadowsBatched##name##Low, false, surface, SURFACE_LOW, BatchedVS, true) 	SURFACE_TECHNIQUE(LitCoarseShadowsBatched##name##Medium, false, surface, SURFACE_MEDIUM, BatchedVS, true) 	SURFACE_TECHNIQUE(LitCoarseShadowsBatched##name##High, false, surface, SURFACE_HIGH, BatchedVS, true)
 
 SURFACE_TECHNIQUES(Asphalt, SURFACE_ASPHALT)
 SURFACE_TECHNIQUES(Earth, SURFACE_EARTH)
@@ -472,7 +499,7 @@ SURFACE_TECHNIQUES(Grass, SURFACE_GRASS)
 SURFACE_TECHNIQUES(Meadow, SURFACE_MEADOW)
 
 // The techniques of the mud: Lit<Mud><Detail> and LitCoarseShadowsMud<Detail>, Medium and High
-#define MUD_TECHNIQUE(name, smooth, detail) 	float4 name##PS(VertexOutput input) : COLOR0 	{ 		return Shade(input, smooth, SURFACE_NONE, detail, true); 	} 	technique name 	{ 		pass P0 		{ 			VertexShader = compile VS_SHADERMODEL MudVS(); 			PixelShader = compile PS_SHADERMODEL name##PS(); 		} 	};
+#define MUD_TECHNIQUE(name, smooth, detail) 	float4 name##PS(VertexOutput input) : COLOR0 	{ 		return Shade(input, smooth, SURFACE_NONE, detail, true, false); 	} 	technique name 	{ 		pass P0 		{ 			VertexShader = compile VS_SHADERMODEL MudVS(); 			PixelShader = compile PS_SHADERMODEL name##PS(); 		} 	};
 
 MUD_TECHNIQUE(LitMudMedium, true, SURFACE_MEDIUM)
 MUD_TECHNIQUE(LitMudHigh, true, SURFACE_HIGH)
