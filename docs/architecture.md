@@ -79,9 +79,9 @@ the sides of the cells of a row and of the layers. The parts that change as they
 (lamps, glass, painted parts, textures, the road of a classic block with its test surface)
 are drawn as before, with the lamps of their models. Valley drew about 3,100 parts a frame;
 batched, its 3,308 models are 600 parts of pieces and 250 models of the rest, and half of
-their 2.5 million triangles are hidden (valley 30 → 36 frames per second on the Pi, creek
-29 → 35, ridge 29 → 34, quarry 38 → 41; the level is batched in about 0.6 s there,
-2026-12-14). The batch is the renderer's, freed with it, as the level lives as long as the
+their 2.5 million triangles are hidden (on the Pi valley went from 27–29 to 34–35 frames per
+second, creek from 29–30 to 36–37, ridge from 29 to 35–36, quarry from 36–37 to 41–42; the level
+is batched in about 0.6 s there, 2026-12-16). The batch is the renderer's, freed with it, as the level lives as long as the
 screen of the run.
 
 The game runs 1.5 times as fast as real time (`GameSpeed` in `GameplayScreen`). For the

@@ -15,6 +15,8 @@
     <Compile Include="..\..\src\TW3D.Game\Graphics\SkyLook.cs" Link="SkyLook.cs" />
     <!-- The renderer of the game, for the images of the blocks with a test surface (render with the option surface) -->
     <Compile Include="..\..\src\TW3D.Game\Graphics\SceneRenderer.cs" Link="SceneRenderer.cs" />
+    <Compile Include="..\..\src\TW3D.Game\Graphics\SceneRenderer.Batches.cs" Link="SceneRenderer.Batches.cs" />
+    <Compile Include="..\..\src\TW3D.Game\Graphics\HiddenFaces.cs" Link="HiddenFaces.cs" />
     <Compile Include="..\..\src\TW3D.Game\Graphics\Paint.cs" Link="Paint.cs" />
     <Compile Include="..\..\src\TW3D.Game\CarColours.cs" Link="CarColours.cs" />
     <Compile Include="..\..\src\TW3D.Game\Graphics\ShadowDetail.cs" Link="ShadowDetail.cs" />

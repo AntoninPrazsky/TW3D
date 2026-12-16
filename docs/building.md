@@ -91,8 +91,8 @@ and high), and the smooth filter of the edges of the shadows, which a desktop ha
 The levels of the off-road style draw far more blocks (the ground fills the layers behind the track): at
 1280 × 720 valley ran at 22–25 frames per second, as the driver spent about 11 µs of the CPU on each of
 its 3,100 draws a frame; sorted by the shader and batched into few draws (see
-[architecture](architecture.md)), it runs at 36, creek at 35, ridge at 34 and quarry at 41, and the GPU
-is what holds them back now (2026-12-14).
+[architecture](architecture.md)), it runs at 34–35, creek at 36–37, ridge at 35–36 and quarry at 41–42, and the
+GPU is what holds them back now (2026-12-16).
 
 ## Tests and CI
 
