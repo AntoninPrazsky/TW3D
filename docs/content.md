@@ -11,6 +11,14 @@ they are made of coloured polygons only (the colour is the diffuse colour `Kd` o
 the material). There are no textures of the scene at all: the sky is computed by the
 shader (see [the sky](architecture.md#the-sky)).
 
+The models of the blocks and the decoration are low-poly, as those of 2016: the fine detail is
+the shader's (the surfaces, below), and what does not show from the camera is not modelled. For
+45 to 60 frames per second on the Raspberry Pi 5 at 1280 × 720 (#78, 2026-12-17) a cell of the
+off-road ground has at most 300 triangles, a piece of the backdrop 1000 and a whole level
+400,000 (its blocks in their looks, its objects and its scenery); `TriangleBudgetTests` keeps
+them and lists the models and levels that are over them for now (the backdrop, and so valley,
+ridge, creek and swamp), each of which may only get smaller.
+
 The materials of metal parts also have the metallic `Pm` (0–1) and the roughness `Pr`
 (0–1, 0 = a mirror) of the PBR extension of MTL. The importer of MonoGame leaves them
 out (it reads only what XNA's `BasicEffect` has), so the models are processed by
@@ -478,8 +486,8 @@ layers in front of the road and behind it, made by `tools/blender/ground.py`. Un
 block that is not flat there is ground of its shape, cut from the outline of the classic block
 (`tools/blender/outline.py`, the outline its collision is made of): `<road>g` (`b2g` under `b2`),
 concrete from the road down to the bottom of the cell, with a dark seam a little under its top
-and a joint at each end of the cell, and its off-road look `<road>go`, earth with grass on top
-along the top of the grass verge of the off-road look (cut from `<road>o`); `a1g` is the ground
+and a joint at each end of the cell, and its off-road look `<road>go`, earth with flat grass on
+top along the top of the grass verge of the off-road look (cut from `<road>o`); `a1g` is the ground
 under every flat block. In the classic style the front layer may have a retaining wall instead,
 `<road>w`, concrete panels at the side of the cell towards the road with a cap and a band of
 hazard stripes along the top, and `<road>wf`, its mirror image under the road block turned.

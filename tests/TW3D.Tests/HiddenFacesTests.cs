@@ -18,7 +18,7 @@ namespace TW3D.Tests
         [Fact]
         public void TheTopOfAGroundCellUnderAnotherIsHidden()
         {
-            //The top of the lower cell in many triangles, as the earth of g2o has it
+            //The top of the lower cell in many triangles, as a ground divided into a grid has it
             var faces = new HiddenFaces(Steps);
             var lower = new Block(0, (0, 0, 0), Box(Vector3.One, topSteps: 6));
             var upper = new Block(1, (0, Steps, 0), Box(Vector3.One));

@@ -74,14 +74,16 @@ cells long, each cell across the level (a layer) by itself, so that the camera a
 still leave out the pieces they do not see, in the coordinates of the level (the placement of
 the level is the world of the pieces). The faces that lie against a whole side of the cell of
 the block next to them are left out (`Graphics/HiddenFaces`): the top of a cell of the ground
-under another one (the earth of the off-road ground has 648 of its 726 triangles on its top),
-the sides of the cells of a row and of the layers. The parts that change as they are drawn
+under another one, the sides of the cells of a row and of the layers. The parts that change as they are drawn
 (lamps, glass, painted parts, textures, the road of a classic block with its test surface)
 are drawn as before, with the lamps of their models. Valley drew about 3,100 parts a frame;
 batched, its 3,308 models are 600 parts of pieces and 250 models of the rest, and half of
-their 2.5 million triangles are hidden (on the Pi valley went from 27–29 to 34–35 frames per
+their 2.5 million triangles were hidden (on the Pi valley went from 27–29 to 34–35 frames per
 second, creek from 29–30 to 36–37, ridge from 29 to 35–36, quarry from 36–37 to 41–42; the level
-is batched in about 0.6 s there, 2026-12-16). The batch is the renderer's, freed with it, as the level lives as long as the
+is batched in about 0.6 s there, 2026-12-16). Most of those triangles were the grass of the
+off-road ground, lifted by noise on a grid (726 triangles a cell); flat, it has 12 to 260 a
+cell, valley about 0.7 million and runs at 41–42 (#78, see [the budgets of the
+models](content.md#3d-models), 2026-12-17). The batch is the renderer's, freed with it, as the level lives as long as the
 screen of the run.
 
 The game runs 1.5 times as fast as real time (`GameSpeed` in `GameplayScreen`). For the

@@ -212,41 +212,24 @@ def wall(chain, top=True):
     return parts
 
 
-def subdivided(chain, step):
-    """The chain with points added along its edges that are not risers, `step` apart at most."""
-    points = [chain[0]]
-    for p, q in zip(chain, chain[1:]):
-        k = max(1, math.ceil(abs(p[0] - q[0]) / step - 1e-9))
-        points += [(p[0] + (q[0] - p[0]) * i / k, p[1] + (q[1] - p[1]) * i / k) for i in range(1, k + 1)]
-    return points
-
-
-def bank(chain, seed, grass=True):
-    """Earth across the cell under the chain, grass on top a little uneven (not at the ends of the cell, so that the
-    banks of the cells beside meet it, turned or not); the steep parts and the risers of steps bare earth."""
-    rng = random.Random(seed)
-    offset = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
-    points = subdivided(chain, 0.5)
-    zs = [-HALF + 0.5 * j for j in range(19)]
-
-    def lift(x, z):
-        fade = min(1.0, (HALF - abs(x)) / 1.5)
-        return 0.12 * fade * noise.noise(Vector((x * 0.35, z * 0.35, 0)) + offset) if grass else 0.0
-
+def bank(chain, grass=True):
+    """Earth across the cell under the chain, grass on top where it is not steep (the steep parts and the risers of steps
+    bare earth); without grass all earth. Its top is the chain itself, flat and not divided: the ground is in most cells
+    of a level, and bumps in the grass cost many triangles yet do not show from the camera, the mottle of the surface
+    shader does (#78)."""
     def build(bm, vert):
-        grid = [[vert(x, y + lift(x, z), z) for z in zs] for x, y in points]
-        n = len(points)
+        grid = [[vert(x, y, z) for z in (-HALF, HALF)] for x, y in chain]
+        n = len(chain)
         for i in range(n - 1):
-            (x0, y0), (x1, y1) = points[i], points[i + 1]
+            (x0, y0), (x1, y1) = chain[i], chain[i + 1]
             steep = abs(y1 - y0) > 1.2 * abs(x1 - x0)
-            for j in range(18):
-                face = bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
-                face.material_index = 1 if grass and not steep else 0
+            face = bm.faces.new((grid[i][0], grid[i + 1][0], grid[i + 1][1], grid[i][1]))
+            face.material_index = 1 if grass and not steep else 0
         low = {(x, z): vert(x, -HALF, z) for x in (HALF, -HALF) for z in (HALF, -HALF)}
         bm.faces.new([grid[i][0] for i in range(n)] + [low[(-HALF, -HALF)], low[(HALF, -HALF)]])
-        bm.faces.new([grid[i][18] for i in range(n)] + [low[(-HALF, HALF)], low[(HALF, HALF)]])
-        bm.faces.new([grid[0][j] for j in range(19)] + [low[(HALF, HALF)], low[(HALF, -HALF)]])
-        bm.faces.new([grid[n - 1][j] for j in range(19)] + [low[(-HALF, HALF)], low[(-HALF, -HALF)]])
+        bm.faces.new([grid[i][1] for i in range(n)] + [low[(-HALF, HALF)], low[(HALF, HALF)]])
+        bm.faces.new([grid[0][0], grid[0][1], low[(HALF, HALF)], low[(HALF, -HALF)]])
+        bm.faces.new([grid[n - 1][0], grid[n - 1][1], low[(-HALF, HALF)], low[(-HALF, -HALF)]])
         bm.faces.new([low[(HALF, -HALF)], low[(-HALF, -HALF)], low[(-HALF, HALF)], low[(HALF, HALF)]])
     return [mesh_object("bank", build, [EARTH, GRASS])]
 
@@ -513,20 +496,19 @@ def hall():
 
 BLOCKS = {
     "a1g": ("the ground under a flat road, concrete", lambda: concrete(FLAT)),
-    "a1go": ("the ground under a flat road, earth and grass", lambda: bank(chain_of("a1o", VERGE), 60)),
+    "a1go": ("the ground under a flat road, earth and grass", lambda: bank(chain_of("a1o", VERGE))),
     "a1w": ("a retaining wall under a flat road", lambda: wall(FLAT)),
     "g2": ("a cell of ground under the ground of a road, concrete", lambda: concrete(FULL, seam=False)),
-    "g2o": ("a cell of ground under the ground of a road, earth", lambda: bank(FULL, 62, grass=False)),
+    "g2o": ("a cell of ground under the ground of a road, earth", lambda: bank(FULL, grass=False)),
     "g2w": ("a cell of a retaining wall under the wall of a road", lambda: wall(FULL, top=False)),
     "bk1": ("a rock outcrop", outcrop),
     "bk2": ("a grassy hill", hill),
     "bk3": ("an industrial hall", hall),
     "bk4": ("a copse of trees", copse),
 }
-for i, road in enumerate(SLOPED):
+for road in SLOPED:
     BLOCKS[road + "g"] = (f"the ground under {road}, concrete", lambda road=road: concrete(chain_of(road)))
-    BLOCKS[road + "go"] = (f"the ground under {road}, earth and grass",
-                           lambda road=road, i=i: bank(chain_of(road + "o", VERGE), 63 + i))
+    BLOCKS[road + "go"] = (f"the ground under {road}, earth and grass", lambda road=road: bank(chain_of(road + "o", VERGE)))
     BLOCKS[road + "w"] = (f"a retaining wall under {road}", lambda road=road: wall(chain_of(road)))
     BLOCKS[road + "wf"] = (f"a retaining wall under {road} turned", lambda road=road: wall(mirrored(chain_of(road))))
 
