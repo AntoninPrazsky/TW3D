@@ -93,8 +93,9 @@ The levels of the off-road style draw far more blocks (the ground fills the laye
 its 3,100 draws a frame; sorted by the shader and batched into few draws (see
 [architecture](architecture.md)), it runs at 34–35, creek at 36–37, ridge at 35–36 and quarry at 41–42, and the
 GPU is what holds them back now (2026-12-16). With the ground flat (#78) valley, creek and ridge run at 41–42,
-quarry at 45–46 and swamp at 34–35 (2026-12-17); the rest of the way to 45 frames per second is the backdrop
-(valley without it 47–48) and the pixels (valley at 960 × 540 51).
+quarry at 45–46 and swamp at 34–35, and with the backdrop of fewer triangles too valley at 44–45, creek at 43–45,
+ridge at 43–44, quarry at 48 and swamp at 36 (2026-12-17); valley without any backdrop ran at 47–48, at 960 × 540
+at 51, so the rest is in the pixels.
 
 ## Tests and CI
 

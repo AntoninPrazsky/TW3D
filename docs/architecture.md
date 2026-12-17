@@ -82,8 +82,8 @@ their 2.5 million triangles were hidden (on the Pi valley went from 27–29 to 3
 second, creek from 29–30 to 36–37, ridge from 29 to 35–36, quarry from 36–37 to 41–42; the level
 is batched in about 0.6 s there, 2026-12-16). Most of those triangles were the grass of the
 off-road ground, lifted by noise on a grid (726 triangles a cell); flat, it has 12 to 260 a
-cell, valley about 0.7 million and runs at 41–42 (#78, see [the budgets of the
-models](content.md#3d-models), 2026-12-17). The batch is the renderer's, freed with it, as the level lives as long as the
+cell, and with the backdrop simpler too valley has about 0.37 million and runs at 44–45 (#78,
+see [the budgets of the models](content.md#3d-models), 2026-12-17). The batch is the renderer's, freed with it, as the level lives as long as the
 screen of the run.
 
 The game runs 1.5 times as fast as real time (`GameSpeed` in `GameplayScreen`). For the

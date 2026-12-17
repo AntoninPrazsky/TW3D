@@ -11,8 +11,8 @@ namespace TW3D.Tests
     /// The budgets of triangles of the models (#78), for 45 to 60 fps on a Raspberry Pi 5 at 720p: the models of the blocks
     /// and the decoration are low-poly, coloured by their materials, their fine detail drawn by the surface shader, and
     /// what does not show from the camera is not modelled. Measured on the Pi on 2026-12-17: the frame rate of an
-    /// off-road level follows the triangles of its models (valley at 2.5 million 35 fps, at 0.62 million 42 fps, without
-    /// its backdrop 48 fps).
+    /// off-road level follows the triangles of its models (valley at 2.5 million 35 fps, the ground flat 0.69 million
+    /// 42 fps, the backdrop within its budget too 0.37 million 44–45 fps).
     /// </summary>
     public class TriangleBudgetTests
     {
@@ -25,22 +25,6 @@ namespace TW3D.Tests
         /// <summary>All the blocks of the layers of a level in their looks, its dynamic objects and its scenery.</summary>
         public const int Level = 400_000;
 
-        /// <summary>
-        /// Over their budget, to be made simpler (#78): each at most this many triangles, and out of the list once it is
-        /// within its budget.
-        /// </summary>
-        private static readonly Dictionary<string, int> OverBudget = new Dictionary<string, int>
-        {
-            ["Levels/mod/bk1"] = 4996,
-            ["Levels/mod/bk2"] = 2946,
-            ["Levels/mod/bk3"] = 1988,
-            ["Levels/mod/bk4"] = 3734,
-            ["valley"] = 694904,
-            ["ridge"] = 573686,
-            ["creek"] = 526738,
-            ["swamp"] = 510938,
-        };
-
         private readonly Catalog catalog = Repository.LoadCatalog();
         private readonly Dictionary<string, int> triangles = new Dictionary<string, int>();
 
@@ -51,7 +35,7 @@ namespace TW3D.Tests
         {
             List<string> models = Group("Ground").Select(block => block.LookAsset("offroad")).ToList();
             Assert.NotEmpty(models);
-            Assert.All(models, model => Assert.True(Triangles(model) <= GroundCell, model + ": " + Triangles(model)));
+            Assert.All(models, model => AssertWithin(model, Triangles(model), GroundCell));
         }
 
         [Fact]
@@ -77,16 +61,9 @@ namespace TW3D.Tests
             Assert.Contains("Levels/mod/a1o", LevelModels(new LevelData { Style = "offroad", Middle = { new BlockPlacement { Block = "a1" } } }));
         }
 
-        /// <summary>Within the budget, or for one over it within its count in <see cref="OverBudget"/>.</summary>
         private static void AssertWithin(string name, int count, int budget)
         {
-            if (OverBudget.TryGetValue(name, out int over))
-            {
-                Assert.True(count > budget, name + " is within its budget (" + count + "): take it out of the list of those over it");
-                Assert.True(count <= over, name + ": " + count + ", more than the " + over + " it had");
-            }
-            else
-                Assert.True(count <= budget, name + ": " + count + " triangles, over the budget of " + budget);
+            Assert.True(count <= budget, name + ": " + count + " triangles, over the budget of " + budget);
         }
 
         private IEnumerable<BlockType> Group(string group) => catalog.Blocks.Where(block => block.Group == group);

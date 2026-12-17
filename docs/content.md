@@ -15,9 +15,8 @@ The models of the blocks and the decoration are low-poly, as those of 2016: the 
 the shader's (the surfaces, below), and what does not show from the camera is not modelled. For
 45 to 60 frames per second on the Raspberry Pi 5 at 1280 × 720 (#78, 2026-12-17) a cell of the
 off-road ground has at most 300 triangles, a piece of the backdrop 1000 and a whole level
-400,000 (its blocks in their looks, its objects and its scenery); `TriangleBudgetTests` keeps
-them and lists the models and levels that are over them for now (the backdrop, and so valley,
-ridge, creek and swamp), each of which may only get smaller.
+400,000 (its blocks in their looks, its objects and its scenery; valley has the most, about
+370,000); `TriangleBudgetTests` keeps them.
 
 The materials of metal parts also have the metallic `Pm` (0–1) and the roughness `Pr`
 (0–1, 0 = a mirror) of the PBR extension of MTL. The importer of MonoGame leaves them
@@ -495,7 +494,10 @@ hazard stripes along the top, and `<road>wf`, its mirror image under the road bl
 ground at the height of a flat road in the deeper back layers, the same in every style: `bk1` a
 crag of the stones of `rocks.py` with scree, grass and a small spruce, `bk2` a grassy hill with
 bushes, stones and spruces, `bk3` an industrial hall (cladding, a roller door, a door with a
-lamp, windows lit at night, a stack) and `bk4` a copse of spruces and a broadleaf tree. The
+lamp, windows lit at night, a stack) and `bk4` a copse of spruces and a broadleaf tree. They are
+low-poly (#78), 440 to 990 triangles a piece: the hills a coarse grid, the stones of few
+subdivisions, the trees of flat faces, matt and without a highlight (a spruce three cones of seven
+sides on one axis, a crown of leaves a few lumpy icosahedra). The
 level generator lays the ground under a road with `fillUnder` and the backdrop with `backdrop`
 (see `tools/levelgen/README.md`):
 

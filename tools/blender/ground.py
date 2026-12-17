@@ -52,23 +52,25 @@ GRASS = material("meadow", (0.25, 0.33, 0.14), roughness=1.0)
 STONE = material("stone", (0.35, 0.33, 0.30), roughness=0.9)
 STONE2 = material("stonedark", (0.26, 0.25, 0.23), roughness=0.9)
 STONE3 = material("stonelichen", (0.33, 0.35, 0.27), roughness=0.9)
-FOLIAGE = material("foliage", (0.15, 0.27, 0.09), roughness=0.9)
-FOLIAGE2 = material("foliagelight", (0.24, 0.34, 0.11), roughness=0.9)
-NEEDLES = material("needles", (0.08, 0.19, 0.10), roughness=0.9)
+FOLIAGE = material("foliage", (0.15, 0.27, 0.09), roughness=1.0)
+FOLIAGE2 = material("foliagelight", (0.24, 0.34, 0.11), roughness=1.0)
+NEEDLES = material("needles", (0.08, 0.19, 0.10), roughness=1.0)
 BARK = material("bark", (0.24, 0.17, 0.11), roughness=1.0)
 WALL = material("wall", (0.30, 0.34, 0.40), roughness=0.7)
 RIB = material("wallrib", (0.36, 0.40, 0.46), roughness=0.6)
 ROOF = material("roof", (0.17, 0.18, 0.20), metallic=0.4, roughness=0.5)
 STEEL = material("steel", (0.20, 0.21, 0.23), metallic=0.6, roughness=0.45)
 HAZARD = material("hazard", (1.0, 0.71333, 0.0), roughness=0.5)
-BLACK = material("black", (0.04, 0.04, 0.045), roughness=0.6)
 DOOR = material("door", (0.45, 0.47, 0.50), metallic=0.5, roughness=0.45)
 SLAT = material("doorslat", (0.30, 0.32, 0.35), metallic=0.5, roughness=0.5)
 SIGN = material("sign", (0.62, 0.12, 0.10), roughness=0.5)
 WHITE = material("signwhite", (0.85, 0.85, 0.82), roughness=0.5)
 WINDOW = material("windowlit", (0.50, 0.72, 0.88), metallic=0.3, roughness=0.12, emission=(0.5, 0.34, 0.15))
-for m in (EARTH, GRASS, CONCRETE, CONCRETE_TOP, SEAM, STONE, STONE2, STONE3, FOLIAGE, FOLIAGE2, NEEDLES, BARK):
+for m in (EARTH, GRASS, CONCRETE, CONCRETE_TOP, SEAM, STONE, STONE2, STONE3):
     m.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.1
+# The leaves and the bark without a highlight of the sun at all: shiny, the trees looked like inflatable toys
+for m in (FOLIAGE, FOLIAGE2, NEEDLES, BARK):
+    m.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
 
 
 # ---------------------------------------------------------------------------------------------------------------- helpers
@@ -236,8 +238,9 @@ def bank(chain, grass=True):
 
 # --------------------------------------------------------------------------------------------------------------- backdrop
 
-def lumpy(x, z, base, radius, height, seed, mat, subdivisions=2, flat=0.3, rough=0.22):
-    """A lumpy ball sitting on the ground at y = base: a bush or a crown of leaves (radius across, height up)."""
+def lumpy(x, z, base, radius, height, seed, mat, subdivisions=1, flat=0.3, rough=0.22):
+    """A lumpy ball sitting on the ground at y = base: a bush or a crown of leaves (radius across, height up). Of one
+    subdivision it is an icosahedron pushed in and out, its faces flat (the export smooths only gentler angles)."""
     rng = random.Random(seed)
     offset = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), rng.uniform(-50, 50)))
     bm = bmesh.new()
@@ -255,29 +258,38 @@ def lumpy(x, z, base, radius, height, seed, mat, subdivisions=2, flat=0.3, rough
     return finish(obj, mat)
 
 
-def conifer(x, z, base, height, seed):
-    """A spruce: a short trunk and tiers of cones of needles narrowing upwards, a little askew."""
-    rng = random.Random(seed)
-    parts = [cylinder(0.05 * height, 0.035 * height, base - 0.2, base + 0.3 * height, BARK, vertices=7,
-                      location=(x, -z))]
-    tiers = 4
-    for k in range(tiers):
-        bottom = base + height * (0.18 + 0.19 * k)
-        top = bottom + height * (0.42 - 0.04 * k)
-        r = height * (0.25 - 0.045 * k) * rng.uniform(0.9, 1.1)
-        dx, dz = rng.uniform(-0.06, 0.06) * height, rng.uniform(-0.06, 0.06) * height
-        cone = cylinder(r, 0.0, bottom, min(top, base + height), NEEDLES if k % 2 == 0 else FOLIAGE, vertices=12,
-                        location=(x + dx * (k / tiers), -(z + dz * (k / tiers))))
-        cone.rotation_euler.z = rng.uniform(0, math.pi)
-        parts.append(cone)
-    return parts
+def trunk(bm, vert, x, z, y0, y1, w0, w1, index):
+    """A trunk of four sides from y0 to y1, w0 across at the foot and w1 at the top, open at its ends (its foot is in the
+    ground, its top in the crown)."""
+    rings = [[vert(x + dx * w / 2, y, z + dz * w / 2) for dx, dz in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+             for y, w in ((y0, w0), (y1, w1))]
+    for i in range(4):
+        bm.faces.new((rings[0][i], rings[0][(i + 1) % 4], rings[1][(i + 1) % 4], rings[1][i])).material_index = index
+
+
+def conifer(x, z, base, height, seed, sides=7):
+    """A spruce: a trunk and three tiers of needles narrowing upwards, cones of a few flat sides one above the other on
+    one axis, each turned by half a side against the one under it; no bottoms under them, which the camera above does
+    not see."""
+    turn = random.Random(seed).uniform(0, 2 * math.pi)
+    tiers = [(0.16, 0.62, 0.27), (0.4, 0.84, 0.21), (0.62, 1.0, 0.14)]    # the bottom and the top, of the height; the radius
+
+    def build(bm, vert):
+        trunk(bm, vert, x, z, base - 0.2, base + 0.3 * height, 0.09 * height, 0.06 * height, 2)
+        for k, (bottom, top, r) in enumerate(tiers):
+            angles = [turn + (i + 0.5 * k) * 2 * math.pi / sides for i in range(sides)]
+            ring = [vert(x + r * height * math.cos(a), base + bottom * height, z + r * height * math.sin(a)) for a in angles]
+            apex = vert(x, base + top * height, z)
+            for i in range(sides):
+                bm.faces.new((ring[i], ring[(i + 1) % sides], apex)).material_index = k % 2
+    return [mesh_object("spruce", build, [NEEDLES, FOLIAGE, BARK], weld=False)]
 
 
 def broadleaf(x, z, base, height, seed):
     """A broadleaf tree: a trunk forking into a crown of a few lumps of leaves."""
     rng = random.Random(seed)
-    parts = [cylinder(0.07 * height, 0.045 * height, base - 0.2, base + 0.55 * height, BARK, vertices=7,
-                      location=(x, -z))]
+    parts = [mesh_object("trunk", lambda bm, vert: trunk(bm, vert, x, z, base - 0.2, base + 0.55 * height, 0.14 * height,
+                                                         0.09 * height, 0), [BARK], weld=False)]
     r = 0.3 * height
     for k in range(4):
         angle = k * math.pi / 2 + rng.uniform(-0.4, 0.4)
@@ -286,39 +298,40 @@ def broadleaf(x, z, base, height, seed):
         cy = base + height * (0.62 if k == 0 else rng.uniform(0.45, 0.55))
         size = r * (1.0 if k == 0 else rng.uniform(0.65, 0.8))
         parts.append(lumpy(cx, cz, cy - size * 0.6, size, size * 1.4, seed * 10 + k, FOLIAGE if k % 2 else FOLIAGE2,
-                           subdivisions=3, flat=1.0, rough=0.12))
+                           flat=1.0, rough=0.12))
     return parts
 
 
 def outcrop():
     """A crag across the cell on the ground at road height, the highest about 6 units above it: big stones split by many
     planes (flat faces with sharp edges between rounded, lumpy parts) in three greys, smaller ones leaning on them, scree
-    at their feet, tufts of grass and a small spruce in the gaps."""
+    at their feet, tufts of grass and a small spruce in the gaps; the stones of few triangles, coarser the smaller."""
     big = [(-1.0, 0.6, (2.6, 2.3), 5.6, 41, 7), (2.1, 1.5, (2.0, 1.8), 3.8, 42, 6), (-3.1, 2.2, (1.5, 1.6), 2.8, 43, 6),
            (0.9, -1.7, (1.5, 1.3), 2.3, 46, 5), (3.3, -1.3, (1.2, 1.2), 1.8, 45, 5), (-3.2, -1.7, (1.1, 1.0), 1.4, 47, 5),
            (-1.9, -2.4, (0.8, 0.7), 1.0, 49, 4), (2.2, -3.2, (0.7, 0.8), 0.8, 50, 4)]
     shades = [[STONE, STONE2], [STONE3, STONE2], [STONE2, STONE], [STONE, STONE3]]
-    parts = [rocks.rock(x, z, r, h, seed, shades[i % 4], ROAD, subdivisions=3, breaks=breaks, sink=0.1, lumps=0.3)
+    parts = [rocks.rock(x, z, r, h, seed, shades[i % 4], ROAD, subdivisions=2 if max(r) >= 2.0 else 1, breaks=breaks,
+                        sink=0.1, lumps=0.3)
              for i, (x, z, r, h, seed, breaks) in enumerate(big)]
     rng = random.Random(48)
-    for i in range(16):
+    for i in range(8):
         # Scree: mostly in front of the crag (towards the camera, -z), a few round the back
         x = rng.uniform(-4.1, 4.1)
-        z = rng.uniform(-4.2, -2.4) if i < 11 else rng.uniform(-2.0, 4.0)
-        r = rng.uniform(0.18, 0.5)
-        parts.append(rocks.rock(x, z, r, r * rng.uniform(0.5, 0.9), 100 + i, shades[i % 4], ROAD, subdivisions=2,
-                                breaks=3, sink=0.15))
-    for i in range(8):
+        z = rng.uniform(-4.2, -2.4) if i < 6 else rng.uniform(-2.0, 4.0)
+        r = rng.uniform(0.22, 0.5)
+        parts.append(rocks.rock(x, z, r, r * rng.uniform(0.5, 0.9), 100 + i, shades[i % 4], ROAD, subdivisions=1,
+                                breaks=1, sink=0.15))
+    for i in range(5):
         x, z = rng.uniform(-4.0, 4.0), rng.uniform(-4.0, -1.2)
         parts.append(lumpy(x, z, ROAD - 0.05, rng.uniform(0.3, 0.55), rng.uniform(0.25, 0.45), 200 + i,
-                           FOLIAGE2 if i % 2 else FOLIAGE, subdivisions=1, rough=0.3))
+                           FOLIAGE2 if i % 2 else FOLIAGE, rough=0.3))
     parts += conifer(0.9, 1.4, ROAD + 1.6, 3.2, 210)
     return parts
 
 
-def mound(seed, humps, n=26):
-    """A build of grassy ground rising from the ground at the edges of the cell to the humps (x, z, radius, height),
-    bare earth in patches and where it is steep."""
+def mound(seed, humps, n):
+    """A build of grassy ground rising from the ground at the edges of the cell to the humps (x, z, radius, height), a
+    grid of n × n squares, bare earth in patches and where it is steep; flat underneath, where it meets the ground."""
     rng = random.Random(seed)
     offset = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
     patches = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
@@ -340,24 +353,21 @@ def mound(seed, humps, n=26):
                 rise = max(abs(y(coords[i + 1], cz) - y(coords[i], cz)), abs(y(cx, coords[j + 1]) - y(cx, coords[j])))
                 bare = noise.noise(Vector((cx * 0.5, cz * 0.5, 0)) + patches) > 0.6 or rise > 2.4 * 9 / n
                 face.material_index = 0 if bare else 1
+        # The edges of the grid are on the ground (the rise is none there): the bottom closes it at that height
         edge = [(i, 0) for i in range(n)] + [(n, j) for j in range(n)] + [(i, n) for i in range(n, 0, -1)] + \
                [(0, j) for j in range(n, 0, -1)]
-        low = {p: vert(coords[p[0]], ROAD - 0.6, coords[p[1]]) for p in edge}
-        for k, p in enumerate(edge):
-            q = edge[(k + 1) % len(edge)]
-            bm.faces.new((grid[p[0]][p[1]], grid[q[0]][q[1]], low[q], low[p])).material_index = 0
-        bm.faces.new([low[p] for p in edge]).material_index = 0
+        bm.faces.new([grid[i][j] for i, j in edge]).material_index = 0
     return build, y
 
 
 def hill():
     """A grassy hill across the cell, two humps up to about 6 above the ground, bare earth in patches, stones poking out
     of it, bushes and a few spruces."""
-    build, y = mound(51, [(-1.0, 0.8, 3.2, 4.8), (2.2, 1.6, 2.6, 3.0), (0.3, -1.6, 2.4, 1.4)])
+    build, y = mound(51, [(-1.0, 0.8, 3.2, 4.8), (2.2, 1.6, 2.6, 3.0), (0.3, -1.6, 2.4, 1.4)], 10)
     parts = [mesh_object("hill", build, [EARTH, GRASS])]
     for x, z, r, h, seed in [(1.0, -2.6, 0.45, 0.35, 61), (-3.0, -1.2, 0.35, 0.3, 62), (2.6, 0.2, 0.5, 0.4, 63),
                              (-0.6, -0.4, 0.4, 0.3, 64)]:
-        parts.append(rocks.rock(x, z, r, h, seed, [STONE, STONE2], y(x, z) - 0.15, subdivisions=2, breaks=3,
+        parts.append(rocks.rock(x, z, r, h, seed, [STONE, STONE2], y(x, z) - 0.15, subdivisions=1, breaks=2,
                                 sink=0.0))
     for x, z, r, h, seed in [(-3.4, -2.6, 0.7, 0.6, 71), (2.9, -2.4, 0.6, 0.5, 72), (-0.4, -3.2, 0.5, 0.4, 73),
                              (3.6, 1.0, 0.8, 0.7, 74), (-2.4, 2.8, 0.9, 0.8, 75), (0.9, 3.0, 0.7, 0.6, 76)]:
@@ -369,7 +379,7 @@ def hill():
 
 def copse():
     """A copse on a low mound across the cell: spruces of a few heights, a broadleaf tree and bushes at their feet."""
-    build, y = mound(91, [(0.0, 0.5, 3.4, 0.9)])
+    build, y = mound(91, [(0.0, 0.5, 3.4, 0.9)], 8)
     parts = [mesh_object("copse", build, [EARTH, GRASS])]
     for x, z, height, seed in [(-2.4, 0.8, 7.5, 92), (1.4, 1.9, 9.0, 93), (3.3, -0.6, 5.5, 94), (-0.4, 2.8, 6.2, 97)]:
         parts += conifer(x, z, y(x, z) - 0.1, height, seed)
@@ -384,21 +394,18 @@ def hall():
     """An industrial hall standing on the ground: a concrete plinth with hazard stripes, walls of corrugated cladding
     between steel corner posts, a low gable roof with a gutter, downpipes and ventilators, on its front (towards the
     road and the camera, -z) a roller door in a frame with a lamp over it, a sign, a door under a canopy with a lamp, a
-    row of windows, more on its ends, the windows and the lamps lit at night; a stack beside it."""
+    row of windows, one on each end, the windows and the lamps lit at night; a stack beside it. Of few boxes: the ribs
+    of the cladding on the front only, wide apart, a window a frame and its glass."""
     w, d, h = 4.1, 3.4, 6.0               # half its length (x), half its depth (z), the height of its walls
     front = -d
     parts = [gbox((0, ROAD + h / 2, 0), (2 * w, h, 2 * d), WALL),
              gbox((0, ROAD + 0.35, 0), (2 * w + 0.12, 0.7, 2 * d + 0.12), CONCRETE)]
-    # The cladding: ribs on the front and the ends above the plinth
+    # The cladding: ribs on the front above the plinth
     k = 0
-    while -w + 0.18 + 0.34 * k < w - 0.1:
-        parts.append(gbox((-w + 0.18 + 0.34 * k, ROAD + 0.7 + (h - 0.7) / 2, front - 0.03), (0.1, h - 0.7, 0.06), RIB))
+    while -w + 0.4 + 0.68 * k < w - 0.2:
+        parts.append(gbox((-w + 0.4 + 0.68 * k, ROAD + 0.7 + (h - 0.7) / 2, front - 0.03), (0.12, h - 0.7, 0.06), RIB))
         k += 1
     for side in (-1, 1):
-        k = 0
-        while -d + 0.18 + 0.34 * k < d - 0.1:
-            parts.append(gbox((side * (w + 0.03), ROAD + 0.7 + (h - 0.7) / 2, -d + 0.18 + 0.34 * k), (0.06, h - 0.7, 0.1), RIB))
-            k += 1
         # Steel posts at the corners
         for z in (-d, d):
             parts.append(gbox((side * w, ROAD + h / 2, z), (0.3, h, 0.3), STEEL))
@@ -434,7 +441,7 @@ def hall():
         parts.append(gbox((side * (w - 0.2), ROAD + h / 2, front - 0.3), (0.14, h, 0.14), STEEL))
     parts.append(gbox((0, ROAD + h - 0.1, front - 0.38), (2 * w + 0.5, 0.2, 0.22), STEEL))         # the gutter
     # Ventilators on the front slope of the roof
-    for x in (-2.6, 0.2, 2.8):
+    for x in (-2.4, 2.6):
         z = -1.7
         base = ROAD + h + ridge * (1 - abs(z) / (d + 0.3))
         parts.append(gbox((x, base + 0.2, z), (0.55, 0.8, 0.55), DOOR))
@@ -448,14 +455,12 @@ def hall():
             parts.append(gbox((x, ROAD + size / 2 + 0.05, front - 0.08), (size, size, 0.04), HAZARD))
     # The roller door: slats, a frame, a lamp over it, a sign above, bollards in front of its sides
     parts.append(gbox((door_x, ROAD + door_h / 2 + 0.05, front - 0.07), (door_w, door_h, 0.06), DOOR))
-    for k in range(1, 12):
-        parts.append(gbox((door_x, ROAD + 0.05 + k * door_h / 12, front - 0.1), (door_w - 0.04, 0.06, 0.03), SLAT))
+    for k in range(1, 6):
+        parts.append(gbox((door_x, ROAD + 0.05 + k * door_h / 6, front - 0.1), (door_w - 0.04, 0.06, 0.03), SLAT))
     for side in (-1, 1):
         parts.append(gbox((door_x + side * (door_w / 2 + 0.1), ROAD + (door_h + 0.3) / 2, front - 0.1), (0.2, door_h + 0.3, 0.14),
                           STEEL))
         parts.append(gbox((door_x + side * (door_w / 2 + 0.35), ROAD + 0.5, front - 0.6), (0.24, 1.0, 0.24), HAZARD))
-        for y in (0.3, 0.7):
-            parts.append(gbox((door_x + side * (door_w / 2 + 0.35), ROAD + y, front - 0.6), (0.26, 0.12, 0.26), BLACK))
     parts.append(gbox((door_x, ROAD + door_h + 0.2, front - 0.1), (door_w + 0.4, 0.3, 0.14), STEEL))
     parts.append(gbox((door_x, ROAD + door_h + 0.55, front - 0.3), (0.12, 0.12, 0.45), STEEL))
     parts.append(gbox((door_x, ROAD + door_h + 0.5, front - 0.5), (0.6, 0.1, 0.3), WINDOW))
@@ -466,7 +471,7 @@ def hall():
     parts.append(gbox((side_door, ROAD + 1.15, front - 0.08), (1.15, 2.25, 0.04), STEEL))
     parts.append(gbox((side_door, ROAD + 2.5, front - 0.4), (1.4, 0.08, 0.8), STEEL))
     parts.append(gbox((side_door, ROAD + 2.4, front - 0.55), (0.35, 0.08, 0.2), WINDOW))
-    # Windows in steel frames with a mullion and a sill: on the front, and three on each end
+    # Windows in steel frames: on the front, and one on each end
     def window(x, y, z, normal):
         nx, nz = normal                   # the way the wall faces, out of the hall
 
@@ -476,14 +481,11 @@ def hall():
         def size(along, up, thick):
             return (thick, up, along) if nx else (along, up, thick)
         return [gbox(at(0.08), size(0.74, 1.04, 0.04), STEEL),
-                gbox(at(0.1), size(0.62, 0.92, 0.04), WINDOW),
-                gbox(at(0.13), size(0.04, 0.92, 0.03), STEEL),
-                gbox(at(0.12, -0.53), size(0.82, 0.07, 0.16), CONCRETE_TOP)]
+                gbox(at(0.1), size(0.62, 0.92, 0.04), WINDOW)]
     for x in (-1.6, -2.35, -3.1, 3.45):
         parts += window(x, ROAD + 4.6, front, (0, -1))
     for side in (-1, 1):
-        for z in (-1.6, 0.0, 1.6):
-            parts += window(side * w, ROAD + 4.6, z, (side, 0))
+        parts += window(side * w, ROAD + 4.6, 0.0, (side, 0))
     # The stack, at the right end (-x) behind the front
     x, z = -w - 0.75, 1.0
     parts.append(tube([(x, -z, ROAD), (x, -z, ROAD + h + 3.4)], 0.32, STEEL, resolution=3, name="stack"))
